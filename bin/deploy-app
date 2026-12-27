@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""snapshot a single page app into the apps site repo and push it to github pages.
+
+usage: deploy-app [folder] [--name NAME] [--dry-run]
+
+run it in the folder that holds the app's index.html. it copies index.html plus
+every local file that page mentions, and whatever those files mention. nothing
+else in the folder gets published.
+
+if the app builds a file name on the fly, the script can't see it. list those in
+a .deploy file next to index.html, one path or glob per line.
+"""
+import argparse
+import re
+import shutil
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+SITE = Path(__file__).resolve().parent.parent
+URL = "https://conradpdean.com/apps"
+BRANCH = "main"
+# folders that say nothing about which app this is, so use the parent's name
+GENERIC = {"web", "dist", "build", "public", "docs", "out", "www"}
+RESERVED = {"bin"}
+TEXT = {".html", ".js", ".mjs", ".css", ".json", ".svg", ".webmanifest"}
+MENTION = re.compile(r"""["'`]([^"'`\n<>]{1,300})["'`]|url\(\s*([^"')\s]+)\s*\)""")
+
+
+def git(*args, check=True):
+    result = subprocess.run(["git", "-C", str(SITE), *args], capture_output=True, text=True)
+    if check and result.returncode:
+        sys.exit(f"git {args[0]} failed:\n{result.stderr.strip() or result.stdout.strip()}")
+    return result
+
+
+def publishable(path, root):
+    """a real file inside the app, with no dotfiles anywhere in its path"""
+    try:
+        parts = path.resolve().relative_to(root).parts
+    except (ValueError, OSError):
+        return False
+    return path.is_file() and not any(p.startswith(".") for p in parts)
+
+
+def mentioned(file, root):
+    text = file.read_text(encoding="utf-8", errors="ignore")
+    for match in MENTION.finditer(text):
+        ref = re.split(r"[?#]", match[1] or match[2])[0].strip()
+        if not ref:
+            continue
+        # imports are relative to the file, fetches are relative to the page
+        for base in (file.parent, root):
+            path = base / ref.lstrip("/")
+            if publishable(path, root):
+                if ref.startswith("/"):
+                    print(f"warning: {file.name} uses {ref}, which breaks under /apps/. drop the leading slash")
+                yield path.resolve()
+                break
+
+
+def snapshot(root):
+    todo = [root / "index.html"]
+    extras = root / ".deploy"
+    if extras.is_file():
+        for line in extras.read_text().splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            hits = [p.resolve() for p in root.glob(line) if publishable(p, root)]
+            if not hits:
+                sys.exit(f".deploy lists {line}, but no file matches")
+            todo += hits
+    found = set()
+    while todo:
+        file = todo.pop()
+        if file in found:
+            continue
+        found.add(file)
+        if file.suffix.lower() in TEXT:
+            todo += mentioned(file, root)
+    return sorted(found)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("folder", nargs="?", default=".", help="folder with index.html (default: here)")
+    parser.add_argument("--name", help="folder name on the site (default: the app's folder name)")
+    parser.add_argument("--dry-run", action="store_true", help="list the files and stop")
+    args = parser.parse_args()
+
+    root = Path(args.folder).resolve()
+    if not publishable(root / "index.html", root):
+        sys.exit(f"no index.html in {root}")
+    if root == SITE or SITE in root.parents:
+        sys.exit("that's the site repo itself, run this from an app")
+    name = args.name or (root.parent.name if root.name in GENERIC else root.name)
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", name) or name in RESERVED:
+        sys.exit(f"can't use {name!r} as a name, pick one with --name")
+
+    files = snapshot(root)
+    print(f"{name}:")
+    for file in files:
+        print(f"  {file.relative_to(root)}")
+    if args.dry_run:
+        return
+
+    # sync first so a deploy from another machine doesn't block the push
+    git("fetch", "origin")
+    if git("rev-parse", "--verify", "-q", f"origin/{BRANCH}", check=False).returncode == 0:
+        git("pull", "--rebase", "--autostash", "origin", BRANCH)
+
+    target = SITE / name
+    if target.exists():
+        shutil.rmtree(target)
+    for file in files:
+        dest = target / file.relative_to(root)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(file, dest)
+
+    # force, so a global gitignore can't silently drop a file from the site
+    git("add", "--force", "--", name)
+    if git("diff", "--cached", "--quiet", "--", name, check=False).returncode:
+        stamp = datetime.now().astimezone().isoformat(timespec="seconds")
+        git("commit", "-m", f"deploy '{stamp}'", "--", name)
+    else:
+        print("nothing changed since the last deploy")
+    # push either way, in case an earlier push failed
+    git("push", "-u", "origin", f"HEAD:{BRANCH}")
+    print(f"{URL}/{name}/  (github takes a minute to update)")
+
+
+if __name__ == "__main__":
+    main()
