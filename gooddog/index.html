@@ -1,0 +1,1683 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Good Dog</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+    background: #1d2b24;
+  }
+  canvas {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    /* stop the browser from scrolling, zooming, or selecting on drag */
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  /* the field shrinks to make room for the command buttons */
+  .has-commands canvas { height: 75%; }
+  body:not(.has-commands) #commands { display: none; }
+  [hidden] { display: none !important; }
+  #commands {
+    position: fixed;
+    inset: 75% 0 0 0;
+    box-sizing: border-box;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+    gap: 8px;
+    padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+    touch-action: none;
+  }
+  #commands button {
+    border: 0;
+    border-radius: 10px;
+    background: #35523f;
+    color: #f4efe2;
+    font: 600 14px system-ui, sans-serif;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #commands button:active { background: #4d755b; }
+  #commands button.locked { visibility: hidden; }
+  #commands button.highlight {
+    background: #ffe14d;
+    color: #1d2b24;
+    animation: pulse 0.9s ease-in-out infinite alternate;
+  }
+  @keyframes pulse {
+    from { box-shadow: 0 0 0 0 rgba(255, 225, 77, 0.7); }
+    to { box-shadow: 0 0 0 7px rgba(255, 225, 77, 0.25); }
+  }
+  #speech {
+    position: fixed;
+    top: calc(20px + env(safe-area-inset-top));
+    left: 0;
+    right: 0;
+    text-align: center;
+    color: #fff;
+    font: 700 32px system-ui, sans-serif;
+    text-shadow: 0 2px 6px rgba(0, 0, 0, 0.7);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  #menu-button, #count {
+    position: fixed;
+    top: calc(10px + env(safe-area-inset-top));
+    border: 0;
+    border-radius: 8px;
+    padding: 8px 12px;
+    background: rgba(29, 43, 36, 0.75);
+    color: #f4efe2;
+    font: 600 14px system-ui, sans-serif;
+  }
+  #menu-button { left: 10px; }
+  #count { right: 10px; pointer-events: none; }
+  #card {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(24px + env(safe-area-inset-bottom));
+    max-width: 480px;
+    margin: 0 auto;
+    box-sizing: border-box;
+    padding: 12px 16px;
+    border-radius: 12px;
+    background: #f4efe2;
+    color: #1d2b24;
+    font: 500 17px/1.35 system-ui, sans-serif;
+    text-align: center;
+    pointer-events: none;
+  }
+  /* sit right above the buttons it talks about */
+  .has-commands #card { bottom: calc(25% + 10px); }
+  #card p { margin: 0; }
+  #card button { margin-top: 10px; pointer-events: auto; }
+  .big {
+    border: 0;
+    border-radius: 12px;
+    padding: 12px 28px;
+    background: #1d2b24;
+    color: #f4efe2;
+    font: 700 18px system-ui, sans-serif;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .screen {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 20px;
+    background: #6b9a5b;
+    color: #fff;
+    font: 500 18px system-ui, sans-serif;
+    text-align: center;
+  }
+  .screen h1 { margin: 0 0 12px; font: 800 56px/1 system-ui, sans-serif; }
+  .screen p { margin: 0 0 12px; }
+  .screen .big { width: 200px; }
+  .screen > svg { width: min(62vw, 38vh); height: auto; }
+  .screen #dog-name { margin: 0; font-weight: 700; font-size: 22px; }
+  #dog-picker { display: flex; align-items: center; justify-content: center; margin-bottom: 12px; }
+  #dog-picker h1 { margin: 0; font-size: min(56px, 13.5vw); white-space: nowrap; }
+  #dog-picker button {
+    border: 0;
+    padding: 10px 6px;
+    background: none;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #dog-picker svg { display: block; width: 36px; height: 36px; }
+  #dog-picker path { fill: none; stroke: #fff; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+  #dog-picker button:active path { stroke: #ffe14d; }
+  #result { background: rgba(60, 95, 50, 0.88); }
+  .blink { transform-box: fill-box; transform-origin: center; animation: blink 4.5s infinite; }
+  @keyframes blink {
+    0%, 94%, 100% { transform: scaleY(1); }
+    97% { transform: scaleY(0.08); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .blink, #commands button.highlight { animation: none; }
+  }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="speech" role="status"></div>
+<div id="commands">
+  <button data-command="comeBye">Come bye</button>
+  <button data-command="walkUp">Walk up</button>
+  <button data-command="away">Away</button>
+  <button data-command="steady">Steady</button>
+  <button data-command="stand">Stand</button>
+  <button data-command="lieDown">Lie down</button>
+  <button data-command="lookBack">Look back</button>
+  <button data-command="getOut">Get out</button>
+  <button data-command="thatllDo">That'll do</button>
+</div>
+<button id="menu-button" hidden>Menu</button>
+<div id="count" hidden></div>
+<div id="card" role="status" hidden><p></p><button class="big"></button></div>
+
+<div id="title" class="screen">
+  <svg id="portrait" viewBox="0 0 200 200" role="img">
+    <g id="benny">
+      <!-- chest ruff -->
+      <path fill="#fff" d="M52 142 L40 168 L54 166 L52 186 L70 178 L78 196 L100 184 L122 196 L130 178 L148 186 L146 166 L160 168 L148 142 Z"/>
+      <!-- ears, with the tips flopped over -->
+      <path fill="#17191c" d="M46 86 C34 56 34 30 44 18 C66 22 84 38 90 58 Z M154 86 C166 56 166 30 156 18 C134 22 116 38 110 58 Z"/>
+      <path fill="#8d6f6c" d="M53 68 C47 52 46 42 49 34 C60 38 70 46 76 57 Z M147 68 C153 52 154 42 151 34 C140 38 130 46 124 57 Z"/>
+      <path fill="#2c3036" d="M44 18 C28 18 18 30 20 50 C30 46 46 42 62 30 C56 24 50 20 44 18 Z M156 18 C172 18 182 30 180 50 C170 46 154 42 138 30 C144 24 150 20 156 18 Z"/>
+      <!-- head -->
+      <path fill="#17191c" d="M100 40 C66 40 46 62 42 92 L32 104 L42 108 L34 124 L47 125 L44 142 L60 140 C70 160 84 170 100 170 C116 170 130 160 140 140 L156 142 L153 125 L166 124 L158 108 L168 104 L158 92 C154 62 134 40 100 40 Z"/>
+      <!-- blaze and muzzle -->
+      <path fill="#fff" d="M100 41 C92 41 90 54 92 72 C94 92 86 104 76 114 C64 128 66 152 82 163 C92 170 108 170 118 163 C134 152 136 128 124 114 C114 104 106 92 108 72 C110 54 108 41 100 41 Z"/>
+      <g class="blink">
+        <ellipse cx="69" cy="93" rx="10" ry="10.5" fill="#a8662a"/>
+        <ellipse cx="131" cy="93" rx="10" ry="10.5" fill="#a8662a"/>
+        <circle cx="70" cy="93" r="6.2" fill="#0b0c0d"/>
+        <circle cx="130" cy="93" r="6.2" fill="#0b0c0d"/>
+        <circle cx="72.500" cy="89.500" r="2.400" fill="#fff"/>
+        <circle cx="132.500" cy="89.500" r="2.400" fill="#fff"/>
+      </g>
+      <!-- tongue, mouth, nose -->
+      <path fill="#e8808c" d="M90 147 C88 164 92 174 100 174 C108 174 112 164 110 147 Z"/>
+      <path fill="none" stroke="#c4606d" stroke-width="1.500" stroke-linecap="round" d="M100 150 V164"/>
+      <path fill="none" stroke="#17191c" stroke-width="3" stroke-linecap="round" d="M100 130 V143 M78 142 C84 151 95 151 100 143 C105 151 116 151 122 142"/>
+      <path fill="#17191c" d="M86 119 C86 112 114 112 114 119 C114 127 106 133 100 133 C94 133 86 127 86 119 Z"/>
+      <ellipse cx="95" cy="118" rx="4" ry="1.800" fill="#5c6269"/>
+      <g fill="#b9b4aa"><circle cx="82" cy="133" r="1.300"/><circle cx="77" cy="137" r="1.300"/><circle cx="118" cy="133" r="1.300"/><circle cx="123" cy="137" r="1.300"/></g>
+    </g>
+
+    <!-- blue the cattle dog -->
+    <g id="blue" hidden>
+      <!-- chest ruff -->
+      <path fill="#8b97a6" d="M54 140 L46 168 L60 166 L60 186 L78 178 L100 194 L122 178 L140 186 L140 166 L154 168 L146 140 Z"/>
+      <path fill="#c98a4f" d="M78 164 L84 184 L100 194 L116 184 L122 164 Z"/>
+      <!-- tall pricked ears -->
+      <path fill="#23272e" d="M44 88 C34 58 34 30 42 10 C62 22 80 40 90 62 Z M156 88 C166 58 166 30 158 10 C138 22 120 40 110 62 Z"/>
+      <path fill="#a9837a" d="M51 70 C45 52 44 38 47 26 C60 36 70 46 77 60 Z M149 70 C155 52 156 38 153 26 C140 36 130 46 123 60 Z"/>
+      <!-- broad head -->
+      <path fill="#5b6675" d="M100 44 C64 44 42 64 40 96 C39 114 44 130 54 142 C66 160 82 170 100 170 C118 170 134 160 146 142 C156 130 161 114 160 96 C158 64 136 44 100 44 Z"/>
+      <!-- dark mask over both eyes -->
+      <path fill="#23272e" d="M93 50 C62 46 42 66 41 96 C41 108 46 116 56 118 C72 120 86 108 91 90 C94 76 95 62 93 50 Z M107 50 C138 46 158 66 159 96 C159 108 154 116 144 118 C128 120 114 108 109 90 C106 76 105 62 107 50 Z"/>
+      <!-- pale star on the forehead -->
+      <path fill="#e9edf1" d="M100 46 C95 54 94 66 100 82 C106 66 105 54 100 46 Z"/>
+      <!-- tan cheeks and eyebrows -->
+      <path fill="#c98a4f" d="M45 118 C52 124 62 124 70 119 C68 132 70 146 78 158 C62 152 48 136 45 118 Z M155 118 C148 124 138 124 130 119 C132 132 130 146 122 158 C138 152 152 136 155 118 Z"/>
+      <ellipse cx="72" cy="77" rx="7" ry="4" fill="#c98a4f" transform="rotate(-14 72 77)"/>
+      <ellipse cx="128" cy="77" rx="7" ry="4" fill="#c98a4f" transform="rotate(14 128 77)"/>
+      <!-- muzzle -->
+      <path fill="#aeb8c4" d="M100 98 C86 98 74 114 72 132 C71 152 84 166 100 166 C116 166 129 152 128 132 C126 114 114 98 100 98 Z"/>
+      <!-- speckles -->
+      <g fill="#8b97a6"><circle cx="60" cy="58" r="1.500"/><circle cx="52" cy="100" r="1.500"/><circle cx="82" cy="60" r="1.500"/><circle cx="140" cy="58" r="1.500"/><circle cx="148" cy="100" r="1.500"/><circle cx="118" cy="60" r="1.500"/><circle cx="66" cy="110" r="1.500"/><circle cx="134" cy="110" r="1.500"/></g>
+      <g fill="#5b6675"><circle cx="82" cy="126" r="1.600"/><circle cx="78" cy="136" r="1.600"/><circle cx="86" cy="134" r="1.600"/><circle cx="118" cy="126" r="1.600"/><circle cx="122" cy="136" r="1.600"/><circle cx="114" cy="134" r="1.600"/><circle cx="92" cy="106" r="1.600"/><circle cx="108" cy="106" r="1.600"/></g>
+      <g class="blink">
+        <ellipse cx="70" cy="93" rx="9.500" ry="9.500" fill="#b06f2c"/>
+        <ellipse cx="130" cy="93" rx="9.500" ry="9.500" fill="#b06f2c"/>
+        <circle cx="71" cy="93" r="6" fill="#0b0c0d"/>
+        <circle cx="129" cy="93" r="6" fill="#0b0c0d"/>
+        <circle cx="73.500" cy="89.500" r="2.300" fill="#fff"/>
+        <circle cx="131.500" cy="89.500" r="2.300" fill="#fff"/>
+      </g>
+      <!-- mouth and nose -->
+      <path fill="none" stroke="#17191c" stroke-width="3" stroke-linecap="round" d="M100 130 V143 M80 143 C86 152 95 151 100 143 C105 151 114 152 120 143"/>
+      <path fill="#17191c" d="M85 118 C85 110 115 110 115 118 C115 127 107 133 100 133 C93 133 85 127 85 118 Z"/>
+      <ellipse cx="95" cy="117" rx="4" ry="1.800" fill="#5c6269"/>
+    </g>
+
+    <!-- angie the bird hound -->
+    <g id="angie" hidden>
+      <!-- neck and white chest -->
+      <path fill="#7a4526" d="M64 140 C60 160 56 176 52 192 H148 C144 176 140 160 136 140 Z"/>
+      <path fill="#e4dccf" d="M80 156 C78 172 82 184 88 192 H112 C118 184 122 172 120 156 Z"/>
+      <!-- head -->
+      <path fill="#8f5430" d="M100 36 C70 36 52 54 50 84 C49 104 56 122 66 138 C76 158 86 168 100 168 C114 168 124 158 134 138 C144 122 151 104 150 84 C148 54 130 36 100 36 Z"/>
+      <!-- stripe running into a white muzzle -->
+      <path fill="#fff" d="M100 37 C93 38 91 52 92 70 C93 88 86 100 78 111 C66 126 67 150 82 162 C92 170 108 170 118 162 C133 150 134 126 122 111 C114 100 107 88 108 70 C109 52 107 38 100 37 Z"/>
+      <!-- long ears hanging past the jaw -->
+      <path fill="#5f331b" d="M66 46 C46 46 32 62 26 88 C20 114 22 140 36 152 C50 158 60 142 62 122 C64 104 60 92 58 80 C58 66 62 56 66 46 Z M134 46 C154 46 168 62 174 88 C180 114 178 140 164 152 C150 158 140 142 138 122 C136 104 140 92 142 80 C142 66 138 56 134 46 Z"/>
+      <path fill="none" stroke="#4a2613" stroke-width="2" stroke-linecap="round" d="M44 74 C36 94 34 116 38 134 M156 74 C164 94 166 116 162 134"/>
+      <!-- soft worried brows -->
+      <path fill="none" stroke="#5f331b" stroke-width="3" stroke-linecap="round" d="M65 78 C70 73 77 72 82 74 M135 78 C130 73 123 72 118 74"/>
+      <g class="blink">
+        <ellipse cx="74" cy="92" rx="9.500" ry="10" fill="#c58a3a"/>
+        <ellipse cx="126" cy="92" rx="9.500" ry="10" fill="#c58a3a"/>
+        <circle cx="75" cy="92.500" r="6.300" fill="#1c100a"/>
+        <circle cx="125" cy="92.500" r="6.300" fill="#1c100a"/>
+        <circle cx="77.500" cy="89" r="2.400" fill="#fff"/>
+        <circle cx="127.500" cy="89" r="2.400" fill="#fff"/>
+      </g>
+      <g fill="#a8693f"><circle cx="82" cy="130" r="1.500"/><circle cx="77" cy="136" r="1.500"/><circle cx="84" cy="138" r="1.500"/><circle cx="118" cy="130" r="1.500"/><circle cx="123" cy="136" r="1.500"/><circle cx="116" cy="138" r="1.500"/></g>
+      <!-- mouth and liver colored nose -->
+      <path fill="none" stroke="#3b2013" stroke-width="3" stroke-linecap="round" d="M100 130 V144 M79 143 C85 153 95 152 100 144 C105 152 115 153 121 143"/>
+      <path fill="#4a2a1c" d="M84 117 C84 109 116 109 116 117 C116 127 107 133 100 133 C93 133 84 127 84 117 Z"/>
+      <ellipse cx="95" cy="116" rx="4.500" ry="1.900" fill="#8a6352"/>
+    </g>
+  </svg>
+  <p id="dog-name" aria-live="polite"></p>
+  <div id="dog-picker">
+    <button id="previous-dog" aria-label="previous dog"><svg viewBox="0 0 24 24"><path d="M15 4 L7 12 L15 20"/></svg></button>
+    <h1>Good Dog</h1>
+    <button id="next-dog" aria-label="next dog"><svg viewBox="0 0 24 24"><path d="M9 4 L17 12 L9 20"/></svg></button>
+  </div>
+  <button class="big" id="play">Play</button>
+  <button class="big" id="tutorial">Tutorial</button>
+</div>
+
+<div id="result" class="screen" hidden>
+  <svg viewBox="0 0 200 200" aria-hidden="true"><use href="#benny"/></svg>
+  <h1>Good dog!</h1>
+  <p></p>
+  <button class="big" id="again"></button>
+  <button class="big" id="to-menu">Menu</button>
+</div>
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+// --- level ---
+
+// everything in here gets filled in by loadLevel
+const WORLD = { w: 0, h: 0 };
+const boxes = [];
+const house = { x: 0, y: 0, w: 0, h: 0 };
+const pen = { x: 0, y: 0, w: 0, h: 0 };
+const FENCE = 8;
+const GATE_WIDTH = 100;
+const gate = { x: 0, y: 0, w: GATE_WIDTH, h: FENCE, open: true };
+const fences = [];
+// stands in front of the house
+const handler = { x: 0, y: 0, r: 11 };
+
+// whether the joystick and arrow keys can move the dog
+let canSteer = false;
+
+// house and pen sit side by side against the top edge, so nothing can get
+// behind them. flock is a list of [x, y, radius] circles for the sheep
+function loadLevel(level) {
+  Object.assign(WORLD, level.world);
+  boxes.splice(0, Infinity, ...level.boxes);
+
+  const h = level.penHeight;
+  Object.assign(house, { x: level.house.x, y: 0, w: level.house.w, h });
+  Object.assign(pen, { x: level.pen.x, y: 0, w: level.pen.w, h });
+  Object.assign(gate, { x: level.gateX, y: h - FENCE, open: level.gateOpen ?? true });
+  const gateRight = gate.x + gate.w;
+  fences.splice(0, Infinity,
+    { x: pen.x, y: 0, w: pen.w, h: FENCE },
+    { x: pen.x, y: 0, w: FENCE, h },
+    { x: pen.x + pen.w - FENCE, y: 0, w: FENCE, h },
+    { x: pen.x, y: gate.y, w: gate.x - pen.x, h: FENCE },
+    { x: gateRight, y: gate.y, w: pen.x + pen.w - gateRight, h: FENCE },
+  );
+  handler.x = house.x + house.w / 2;
+  handler.y = h + 45;
+
+  epicenters.length = 0;
+  sheep.length = 0;
+  for (const [x, y, radius] of level.flock) epicenters.push(makeWanderer(x, y, radius));
+  for (let i = 0; i < level.sheep; i++) addSheep(epicenters[i % epicenters.length]);
+  flockRegroups = true;
+
+  Object.assign(dog, { x: level.dog.x, y: level.dog.y, vx: 0, vy: 0, lying: false });
+  Object.assign(camera, { x: dog.x, y: dog.y });
+  command = null;
+  hush();
+
+  canSteer = level.steer ?? false;
+  letGoOfJoystick();
+  showCommands(level.commands ?? []);
+}
+
+const chance = (p) => Math.random() < p;
+const overlaps = (a, b, gap) =>
+  a.x < b.x + b.w + gap && a.x + a.w > b.x - gap && a.y < b.y + b.h + gap && a.y + a.h > b.y - gap;
+
+function randomLevel() {
+  const world = { w: Math.round(randomBetween(1400, 1900)), h: Math.round(randomBetween(1400, 1900)) };
+  const penHeight = Math.round(randomBetween(220, 260));
+  const houseW = Math.round(randomBetween(160, 240));
+  const penW = Math.round(randomBetween(300, 380));
+
+  // tucked in a top corner, or somewhere along the top with room on both sides
+  const total = houseW + penW;
+  const left = chance(0.5) ? Math.round(randomBetween(280, world.w - total - 280)) : chance(0.5) ? 0 : world.w - total;
+  const houseFirst = chance(0.5);
+  const houseX = houseFirst ? left : left + penW;
+  const penX = houseFirst ? left + houseW : left;
+  const gateX = Math.round(penX + randomBetween(50, penW - GATE_WIDTH - 50));
+
+  // the flock starts well away from the gate
+  let middle;
+  do {
+    middle = { x: randomBetween(280, world.w - 280), y: randomBetween(penHeight + 400, world.h - 280) };
+  } while (Math.hypot(middle.x - gateX, middle.y - penHeight) < 550);
+  const circles = Math.round(randomBetween(3, 5));
+  const flock = Array.from({ length: circles }, (_, i) => {
+    const angle = (i / circles) * Math.PI * 2;
+    return [middle.x + Math.cos(angle) * 80, middle.y + Math.sin(angle) * 80, randomBetween(55, 75)];
+  });
+
+  const buildings = { x: left, y: 0, w: total, h: penHeight };
+  const flockArea = { x: middle.x - 150, y: middle.y - 150, w: 300, h: 300 };
+  const boxCount = Math.round(randomBetween(7, 13));
+  const placed = [];
+  for (let tries = 0; tries < 400 && placed.length < boxCount; tries++) {
+    const size = Math.round(randomBetween(50, 120));
+    const box = {
+      x: Math.round(randomBetween(50, world.w - size - 50)),
+      y: Math.round(randomBetween(50, world.h - size - 50)),
+      w: size,
+      h: size,
+    };
+    if (overlaps(box, buildings, 150) || overlaps(box, flockArea, 0)) continue;
+    if (placed.some((other) => overlaps(box, other, 60))) continue;
+    placed.push(box);
+  }
+
+  return {
+    world,
+    boxes: placed,
+    penHeight,
+    house: { x: houseX, w: houseW },
+    pen: { x: penX, w: penW },
+    gateX,
+    flock,
+    sheep: 5 * Math.round(randomBetween(5, 11)),
+    // next to the handler
+    dog: { x: houseX + houseW / 2 + 35, y: penHeight + 50 },
+    commands: Object.keys(PHRASES),
+  };
+}
+
+function pushOutOfPen(p, r) {
+  pushOutOfRect(p, house, r);
+  for (const f of fences) pushOutOfRect(p, f, r);
+  if (!gate.open) pushOutOfRect(p, gate, r);
+}
+
+function pushOutOfSolids(p) {
+  for (const b of boxes) pushOutOfRect(p, b, p.r);
+  pushOutOfPen(p, p.r);
+}
+
+// size and color get set by whichever dog is picked on the title screen
+const dog = { x: 0, y: 0, r: 8, color: '#000', vx: 0, vy: 0, lying: false };
+const DOG_TOP_SPEED = 200;
+// speed gained per second, so about 1.3s to reach top speed
+const DOG_ACCEL = 150;
+// slowing down and turning are snappier than speeding up
+const DOG_BRAKE = 500;
+const DOG_DROP_BRAKE = 1200;
+
+// below 1 shows more of the field
+const ZOOM = 0.75;
+
+// higher follows more tightly
+const CAMERA_FOLLOW = 3;
+const camera = { x: dog.x, y: dog.y };
+
+// --- flock ---
+
+const SHEEP_RADIUS = 4;
+const SHEEP_GRAZE_SPEED = 14;
+const SHEEP_RUN_SPEED = 200;
+const SHEEP_SPACING = 13;
+
+// epicenters are wide, but only their middles bump into fences
+const EPICENTER_CORE = 10;
+const FLEE_RANGE = 220;
+const FLEE_SPEED = 170;
+const WANDER_SPEED = 16;
+// epicenters farther than this from the middle of the flock drift back
+const FLOCK_SPREAD = 130;
+const REGROUP_SPEED = 35;
+let flockRegroups = true;
+// a flock running from the dog spots the open gate from this far away
+const GATE_SIGHT = 260;
+const GATE_PULL = 80;
+
+const randomBetween = (min, max) => min + Math.random() * (max - min);
+
+function makeWanderer(x, y, r) {
+  return { x, y, r, vx: 0, vy: 0, heading: randomBetween(0, Math.PI * 2), turnIn: 0 };
+}
+
+// invisible circles that the sheep try to stay inside
+const epicenters = [];
+const sheep = [];
+
+function addSheep(home) {
+  const angle = randomBetween(0, Math.PI * 2);
+  const dist = home.r * Math.sqrt(Math.random());
+  sheep.push(makeWanderer(home.x + Math.cos(angle) * dist, home.y + Math.sin(angle) * dist, SHEEP_RADIUS));
+}
+
+// --- input ---
+
+const JOYSTICK_RADIUS = 60;
+const DEAD_ZONE = 0.12;
+
+// the joystick appears wherever the finger lands
+const joystick = { pointerId: null, baseX: 0, baseY: 0, x: 0, y: 0 };
+const keys = new Set();
+
+// a quick touch without a drag counts as a tap
+const TAP_MAX_MS = 300;
+const TAP_MAX_MOVE = 12;
+const touches = new Map();
+
+canvas.addEventListener('pointerdown', (e) => {
+  touches.set(e.pointerId, { x: e.clientX, y: e.clientY, time: e.timeStamp });
+});
+canvas.addEventListener('pointerup', (e) => {
+  const start = touches.get(e.pointerId);
+  touches.delete(e.pointerId);
+  if (!start || e.timeStamp - start.time > TAP_MAX_MS) return;
+  if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > TAP_MAX_MOVE) return;
+  handleTap(e.clientX, e.clientY);
+});
+canvas.addEventListener('pointercancel', (e) => touches.delete(e.pointerId));
+
+function handleTap(screenX, screenY) {
+  const x = (screenX - view.w / 2) / ZOOM + camera.x;
+  const y = (screenY - view.h / 2) / ZOOM + camera.y;
+  // generous padding so it's easy to hit with a thumb
+  const nearX = clamp(x, gate.x, gate.x + gate.w);
+  const nearY = clamp(y, gate.y, gate.y + gate.h);
+  if (Math.hypot(x - nearX, y - nearY) < 50) toggleGate();
+}
+
+function toggleGate() {
+  gate.open = !gate.open;
+  if (gate.open) return;
+  // sheep standing in the doorway get tucked in, not knocked back out
+  for (const a of sheep) {
+    const inDoorway = a.x > gate.x && a.x < gate.x + gate.w && a.y > gate.y - a.r;
+    if (!inDoorway || !inPen(a)) continue;
+    a.y = gate.y - a.r;
+    a.vy = 0;
+  }
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  if (!canSteer || joystick.pointerId !== null) return;
+  canvas.setPointerCapture(e.pointerId);
+  joystick.pointerId = e.pointerId;
+  joystick.baseX = e.clientX;
+  joystick.baseY = e.clientY;
+  joystick.x = 0;
+  joystick.y = 0;
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== joystick.pointerId) return;
+  const dx = e.clientX - joystick.baseX;
+  const dy = e.clientY - joystick.baseY;
+  const scale = Math.max(JOYSTICK_RADIUS, Math.hypot(dx, dy));
+  joystick.x = dx / scale;
+  joystick.y = dy / scale;
+});
+
+function releaseJoystick(e) {
+  if (e.pointerId === joystick.pointerId) letGoOfJoystick();
+}
+function letGoOfJoystick() {
+  joystick.pointerId = null;
+  joystick.x = 0;
+  joystick.y = 0;
+}
+canvas.addEventListener('pointerup', releaseJoystick);
+canvas.addEventListener('pointercancel', releaseJoystick);
+canvas.addEventListener('lostpointercapture', releaseJoystick);
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+window.addEventListener('keydown', (e) => {
+  keys.add(e.code);
+  if (e.code === 'KeyE' && !e.repeat && screen === 'playing') toggleGate();
+});
+window.addEventListener('keyup', (e) => keys.delete(e.code));
+window.addEventListener('blur', () => keys.clear());
+
+// returns a direction vector with length between 0 and 1
+function readInput() {
+  if (!canSteer) return { x: 0, y: 0 };
+  const strength = Math.hypot(joystick.x, joystick.y);
+  if (strength > DEAD_ZONE) return { x: joystick.x, y: joystick.y };
+
+  const held = (...codes) => (codes.some((c) => keys.has(c)) ? 1 : 0);
+  const x = held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft');
+  const y = held('KeyS', 'ArrowDown') - held('KeyW', 'ArrowUp');
+  const length = Math.hypot(x, y) || 1;
+  return { x: x / length, y: y / length };
+}
+
+// --- voice commands ---
+
+// turn: 1 is clockwise on screen, -1 is counterclockwise
+const MOVES = {
+  comeBye: { steer: circleStock, turn: 1, gap: 150, distance: 500, speed: 200 },
+  away: { steer: circleStock, turn: -1, gap: 150, distance: 500, speed: 200 },
+  walkUp: { steer: approachStock, distance: 280, speed: 130 },
+  getOut: { steer: leaveStock, distance: 200, speed: 160 },
+  // these two stop when they arrive, the distance is only a safety limit
+  lookBack: { steer: fetchStragglers, distance: 2500, speed: 200 },
+  thatllDo: { steer: returnToHandler, distance: 3500, speed: 180 },
+};
+const PHRASES = {
+  comeBye: 'Come bye!',
+  away: 'Away to me!',
+  walkUp: 'Walk up!',
+  steady: 'Steady...',
+  lieDown: 'Lie down!',
+  stand: 'Stand!',
+  lookBack: 'Look back!',
+  getOut: 'Get out!',
+  thatllDo: "That'll do.",
+};
+const STEADY_PACE = 0.45;
+// the dog eases off over this last stretch of a command
+const SLOWDOWN_DISTANCE = 120;
+// each "get out" widens the circle by this much, up to the max
+const WIDEN_GAP = 100;
+const MAX_CIRCLE_GAP = 350;
+// how much room the dog gives sheep it is only passing by
+const PASSING_GAP = 120;
+// sheep farther apart than this count as separate groups
+const GROUP_LINK = 90;
+
+// what the dog is doing on its own, or null
+let command = null;
+
+const SPEECH_MS = 1600;
+let spokenAt = -Infinity;
+// which side of the dog the "!" pops up on, 0 until it's picked
+let surpriseSide = 0;
+
+const speech = document.getElementById('speech');
+let speechFade = null;
+
+function say(text) {
+  speech.textContent = text;
+  spokenAt = performance.now();
+  surpriseSide = 0;
+  speechFade?.cancel();
+  speechFade = speech.animate(
+    [{ opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }],
+    SPEECH_MS,
+  );
+}
+
+function hush() {
+  spokenAt = -Infinity;
+  speechFade?.cancel();
+}
+
+function giveCommand(name) {
+  say(PHRASES[name]);
+  if (name === 'steady') {
+    if (command) command.pace = STEADY_PACE;
+    return;
+  }
+  if (name === 'getOut' && command?.steer === circleStock) {
+    // keep circling, just wider, with enough distance left for it to matter
+    command.gap = Math.min(MAX_CIRCLE_GAP, command.gap + WIDEN_GAP);
+    command.remaining = Math.max(command.remaining, 300);
+    return;
+  }
+  dog.lying = name === 'lieDown';
+  const move = MOVES[name];
+  // stand and lie down have no move, so the dog just stops
+  command = move ? { ...move, remaining: move.distance, pace: 1, dodgeSide: move.turn || 1 } : null;
+}
+
+const commandButtons = [...document.querySelectorAll('#commands button')];
+
+// the tutorial listens in on what the player presses
+let onPress = () => {};
+
+function pressCommand(name) {
+  if (screen !== 'playing') return;
+  onPress(name);
+  giveCommand(name);
+}
+
+for (const button of commandButtons) {
+  const name = button.dataset.command;
+  // pointerdown is instant and works while another finger is on the joystick
+  button.addEventListener('pointerdown', () => pressCommand(name));
+  button.addEventListener('click', (e) => {
+    // detail is 0 when the click came from a keyboard
+    if (e.detail === 0) pressCommand(name);
+  });
+  button.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+
+function showCommands(names) {
+  document.body.classList.toggle('has-commands', names.length > 0);
+  for (const b of commandButtons) b.classList.toggle('locked', !names.includes(b.dataset.command));
+  highlightCommand(null);
+  resize();
+}
+
+function highlightCommand(name) {
+  for (const b of commandButtons) b.classList.toggle('highlight', b.dataset.command === name);
+}
+
+// the middle of some sheep, and how spread out they are
+function describeGroup(group) {
+  const x = group.reduce((sum, a) => sum + a.x, 0) / group.length;
+  const y = group.reduce((sum, a) => sum + a.y, 0) / group.length;
+  const spread = group.reduce((sum, a) => sum + Math.hypot(a.x - x, a.y - y), 0) / group.length;
+  return { x, y, spread };
+}
+
+const canReach = (p) => gate.open || inPen(p) === inPen(dog);
+
+// sheep already in the pen are done, so the dog works the ones outside
+function findStock() {
+  const reachable = sheep.filter(canReach);
+  const loose = reachable.filter((a) => !inPen(a));
+  return describeGroup(loose.length ? loose : reachable.length ? reachable : sheep);
+}
+
+// split the sheep into groups of neighbors, biggest first
+function findGroups(link) {
+  const left = new Set(sheep);
+  const groups = [];
+  for (const first of sheep) {
+    if (!left.delete(first)) continue;
+    const group = [first];
+    // group grows while we walk it
+    for (const a of group) {
+      for (const b of left) {
+        if (Math.hypot(a.x - b.x, a.y - b.y) > link || inPen(a) !== inPen(b)) continue;
+        left.delete(b);
+        group.push(b);
+      }
+    }
+    groups.push(group);
+  }
+  return groups.sort((a, b) => b.length - a.length);
+}
+
+function isClear(x, y) {
+  const r = dog.r + 2;
+  if (x < r || y < r || x > WORLD.w - r || y > WORLD.h - r) return false;
+  const solids = [...boxes, house, ...fences];
+  if (!gate.open) solids.push(gate);
+  return !solids.some((s) => x > s.x - r && x < s.x + s.w + r && y > s.y - r && y < s.y + s.h + r);
+}
+
+// bend the angle just enough to get around whatever is in the way
+function dodge(angle) {
+  const pathClear = (a) =>
+    [15, 30, 45].every((d) => isClear(dog.x + Math.cos(a) * d, dog.y + Math.sin(a) * d));
+  if (pathClear(angle)) return angle;
+  // stick with the last side that worked, so the dog doesn't dither
+  for (const side of [command.dodgeSide, -command.dodgeSide]) {
+    for (let bend = 0.25; bend <= 2; bend += 0.25) {
+      if (!pathClear(angle + side * bend)) continue;
+      command.dodgeSide = side;
+      return angle + side * bend;
+    }
+  }
+  return angle;
+}
+
+const angleTo = (p) => Math.atan2(p.y - dog.y, p.x - dog.x);
+const distanceTo = (p) => Math.hypot(p.x - dog.x, p.y - dog.y);
+
+// the steer functions below return { angle, left }, where left is the
+// distance to the goal if there is one, or null when the job is finished
+
+// the way out, if the dog is in the pen and has business outside. it has to
+// get clear of the doorway before turning, or it dithers between the posts
+function wayOutTo(goal) {
+  if (!gate.open || inPen(goal)) return null;
+  if (inPen(dog)) return { angle: angleTo(nextStepToGate(dog)) };
+  const middle = gate.x + gate.w / 2;
+  const inDoorway = Math.abs(dog.x - middle) < gate.w / 2 && dog.y < pen.h + 20;
+  return inDoorway ? { angle: angleTo({ x: middle, y: pen.h + 50 }) } : null;
+}
+
+function circleStock() {
+  const stock = findStock();
+  const wayOut = wayOutTo(stock);
+  if (wayOut) return wayOut;
+  // go sideways, leaning in when too far and out when too close
+  const lean = clamp((distanceTo(stock) - stock.spread - command.gap) / 100, -1, 1);
+  return { angle: angleTo(stock) - command.turn * (Math.PI / 2 - lean * (Math.PI / 4)) };
+}
+
+function approachStock() {
+  const stock = findStock();
+  const wayOut = wayOutTo(stock);
+  if (wayOut) return wayOut;
+  return distanceTo(stock) < 20 ? null : { angle: angleTo(stock) };
+}
+
+function leaveStock() {
+  return { angle: angleTo(findStock()) + Math.PI };
+}
+
+function fetchStragglers() {
+  // once started, be slower to decide that the groups have merged
+  const [main, ...others] = findGroups(command.target ? GROUP_LINK * 0.7 : GROUP_LINK);
+  const stragglers = others.filter((g) => canReach(g[0]) && !inPen(g[0])).map(describeGroup);
+  if (!stragglers.length) return null;
+
+  // stay with the same group from step to step
+  const from = command.target ?? dog;
+  const far = (g) => Math.hypot(g.x - from.x, g.y - from.y);
+  const target = stragglers.reduce((best, g) => (far(g) < far(best) ? g : best));
+  command.target = target;
+
+  // get behind them, so that walking up pushes them back to the others
+  const flock = describeGroup(main);
+  const dx = target.x - flock.x;
+  const dy = target.y - flock.y;
+  const dist = Math.hypot(dx, dy) || 1;
+  let goal = target;
+  for (let back = target.spread + PASSING_GAP; back > 0; back -= 10) {
+    const spot = {
+      x: clamp(target.x + (dx / dist) * back, 20, WORLD.w - 20),
+      y: clamp(target.y + (dy / dist) * back, 20, WORLD.h - 20),
+    };
+    if (!isClear(spot.x, spot.y) || inPen(spot)) continue;
+    goal = spot;
+    break;
+  }
+  return goTo(goal, target);
+}
+
+function returnToHandler() {
+  return goTo({ x: handler.x + 35, y: handler.y + 5 }, findStock());
+}
+
+// head for a goal, going through the gate and around some sheep if needed
+function goTo(goal, avoid) {
+  const wayOut = wayOutTo(goal);
+  if (wayOut) return wayOut;
+  if (inPen(goal) !== inPen(dog)) {
+    if (gate.open) return { angle: angleTo(nextStepToGate(dog)) };
+    // wait by the closed gate
+    goal = { x: gate.x + gate.w / 2, y: gate.y + (inPen(dog) ? -25 : gate.h + 25) };
+  }
+  const left = distanceTo(goal);
+  if (left < 10) return null;
+
+  if (!inPen(dog)) {
+    // the buildings are too big to dodge, so aim for an outside corner first
+    const here = sideOfBuildings(dog);
+    const there = sideOfBuildings(goal);
+    if (here && here !== there) return { angle: angleTo(cornerOn(here)) };
+    if (there && here !== there && Math.abs(dog.x - cornerOn(there).x) > 15) {
+      return { angle: angleTo(cornerOn(there)) };
+    }
+  }
+
+  const angle = angleTo(goal);
+  const sheepAngle = angleTo(avoid);
+  const sheepDist = distanceTo(avoid);
+  const room = avoid.spread + PASSING_GAP * 0.8;
+  const offset = Math.atan2(Math.sin(angle - sheepAngle), Math.cos(angle - sheepAngle));
+  const needed = Math.asin(Math.min(1, room / (sheepDist || 1)));
+  if (left < sheepDist || Math.abs(offset) >= needed) return { angle, left };
+  // skirt the sheep, always on the side picked first
+  command.passSide ??= Math.sign(offset) || 1;
+  return { angle: sheepAngle + command.passSide * (needed + (sheepDist < room ? 0.3 : 0)), left };
+}
+
+// same kind of direction vector as readInput, but the dog picks it
+function followCommand() {
+  const plan = command.remaining > 0 ? command.steer() : null;
+  if (!plan) {
+    command = null;
+    return { x: 0, y: 0 };
+  }
+  const angle = dodge(plan.angle);
+  const left = Math.min(command.remaining, plan.left ?? Infinity);
+  const easeOff = clamp(left / SLOWDOWN_DISTANCE, 0.1, 1);
+  const strength = (command.speed * command.pace * easeOff) / DOG_TOP_SPEED;
+  return { x: Math.cos(angle) * strength, y: Math.sin(angle) * strength };
+}
+
+// --- update ---
+
+const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+
+function pushOutOfRect(p, s, r) {
+  const right = s.x + s.w;
+  const bottom = s.y + s.h;
+
+  // a fast step can land the center inside, so leave by the closest side
+  if (p.x > s.x && p.x < right && p.y > s.y && p.y < bottom) {
+    const closest = Math.min(p.x - s.x, right - p.x, p.y - s.y, bottom - p.y);
+    if (closest === p.x - s.x) p.x = s.x - r;
+    else if (closest === right - p.x) p.x = right + r;
+    else if (closest === p.y - s.y) p.y = s.y - r;
+    else p.y = bottom + r;
+    return;
+  }
+
+  const nearX = clamp(p.x, s.x, right);
+  const nearY = clamp(p.y, s.y, bottom);
+  const dx = p.x - nearX;
+  const dy = p.y - nearY;
+  const dist = Math.hypot(dx, dy);
+  if (dist === 0 || dist >= r) return;
+  p.x = nearX + (dx / dist) * r;
+  p.y = nearY + (dy / dist) * r;
+}
+
+function keepInWorld(p) {
+  p.x = clamp(p.x, p.r, WORLD.w - p.r);
+  p.y = clamp(p.y, p.r, WORLD.h - p.r);
+}
+
+// how far to ease toward a target this step, same feel at any frame rate
+const easing = (rate, dt) => 1 - Math.exp(-rate * dt);
+
+// ease toward the wanted velocity, then move
+function steer(p, wantX, wantY, dt) {
+  const t = easing(5, dt);
+  p.vx += (wantX - p.vx) * t;
+  p.vy += (wantY - p.vy) * t;
+  p.x += p.vx * dt;
+  p.y += p.vy * dt;
+}
+
+function updateHeading(p, dt) {
+  p.turnIn -= dt;
+  if (p.turnIn > 0) return;
+  p.turnIn = randomBetween(1, 4);
+  p.heading = randomBetween(0, Math.PI * 2);
+}
+
+function updateDog(dt) {
+  let input = readInput();
+  if (input.x !== 0 || input.y !== 0) {
+    // the joystick always wins
+    command = null;
+    dog.lying = false;
+  } else if (command) {
+    input = followCommand();
+  }
+  const wantX = input.x * DOG_TOP_SPEED;
+  const wantY = input.y * DOG_TOP_SPEED;
+
+  // change velocity by a limited amount each step
+  const speed = Math.hypot(dog.vx, dog.vy);
+  const speedingUp = wantX * dog.vx + wantY * dog.vy >= speed * speed;
+  const brake = dog.lying ? DOG_DROP_BRAKE : DOG_BRAKE;
+  const maxChange = (speedingUp ? DOG_ACCEL : brake) * dt;
+  const changeX = wantX - dog.vx;
+  const changeY = wantY - dog.vy;
+  const scale = Math.min(1, maxChange / (Math.hypot(changeX, changeY) || 1));
+  dog.vx += changeX * scale;
+  dog.vy += changeY * scale;
+
+  const goalX = dog.x + dog.vx * dt;
+  const goalY = dog.y + dog.vy * dt;
+  const oldX = dog.x;
+  const oldY = dog.y;
+  dog.x = goalX;
+  dog.y = goalY;
+  pushOutOfSolids(dog);
+  keepInWorld(dog);
+
+  if (command) {
+    // a blocked dog still uses up some distance, so it gives up eventually
+    const moved = Math.hypot(dog.x - oldX, dog.y - oldY);
+    command.remaining -= Math.max(moved, Math.hypot(wantX, wantY) * dt * 0.25);
+  }
+
+  // lose the speed that went into a wall, keep the speed along it
+  if (dog.x !== goalX || dog.y !== goalY) {
+    const movedX = (dog.x - oldX) / dt;
+    const movedY = (dog.y - oldY) / dt;
+    const cap = Math.min(1, Math.hypot(dog.vx, dog.vy) / (Math.hypot(movedX, movedY) || 1));
+    dog.vx = movedX * cap;
+    dog.vy = movedY * cap;
+  }
+}
+
+function updateEpicenters(dt) {
+  const middleX = epicenters.reduce((sum, e) => sum + e.x, 0) / epicenters.length;
+  const middleY = epicenters.reduce((sum, e) => sum + e.y, 0) / epicenters.length;
+
+  for (const e of epicenters) {
+    updateHeading(e, dt);
+    let wantX = Math.cos(e.heading) * WANDER_SPEED;
+    let wantY = Math.sin(e.heading) * WANDER_SPEED;
+
+    const toMiddleX = middleX - e.x;
+    const toMiddleY = middleY - e.y;
+    const toMiddle = Math.hypot(toMiddleX, toMiddleY);
+    const penned = inPen(e);
+    // sheep that made it into the pen are happy to stay
+    if (flockRegroups && !penned && toMiddle > FLOCK_SPREAD) {
+      wantX += (toMiddleX / toMiddle) * REGROUP_SPEED;
+      wantY += (toMiddleY / toMiddle) * REGROUP_SPEED;
+    }
+
+    // panic grows as the dog gets closer
+    const awayX = e.x - dog.x;
+    const awayY = e.y - dog.y;
+    const dogDist = Math.hypot(awayX, awayY);
+    if (dogDist > 0 && dogDist < FLEE_RANGE) {
+      const speed = FLEE_SPEED * Math.min(1, 2 * (1 - dogDist / FLEE_RANGE));
+      wantX += (awayX / dogDist) * speed;
+      wantY += (awayY / dogDist) * speed;
+
+      const entrance = nextStepToGate(e);
+      if (gate.open && !penned && Math.hypot(gate.x + gate.w / 2 - e.x, gate.y - e.y) < GATE_SIGHT) {
+        const dist = Math.hypot(entrance.x - e.x, entrance.y - e.y) || 1;
+        wantX += ((entrance.x - e.x) / dist) * GATE_PULL;
+        wantY += ((entrance.y - e.y) / dist) * GATE_PULL;
+      }
+    } else if (penned && e.y > gate.y - 60) {
+      wantY -= WANDER_SPEED * 2;
+    }
+
+    steer(e, wantX, wantY, dt);
+    pushOutOfPen(e, EPICENTER_CORE);
+    keepInWorld(e);
+  }
+}
+
+const inPen = (p) => p.x > pen.x && p.x < pen.x + pen.w && p.y < gate.y + gate.h / 2;
+
+// -1 or 1 when beside the house and pen, 0 when in front of them
+function sideOfBuildings(p) {
+  if (p.y > pen.h + 10) return 0;
+  if (p.x < Math.min(house.x, pen.x)) return -1;
+  return p.x > Math.max(house.x + house.w, pen.x + pen.w) ? 1 : 0;
+}
+
+// a spot just past the front corner on that side
+function cornerOn(side) {
+  const x = side < 0 ? Math.min(house.x, pen.x) - 20 : Math.max(house.x + house.w, pen.x + pen.w) + 20;
+  return { x, y: pen.h + 25 };
+}
+
+// where to walk next to get through the gate from this side
+function nextStepToGate(p) {
+  const middle = gate.x + gate.w / 2;
+  const linedUp = Math.abs(p.x - middle) < gate.w / 2 - 10;
+  const above = gate.y - 25;
+  const below = gate.y + gate.h + 25;
+  if (inPen(p)) return { x: middle, y: linedUp ? below : above };
+
+  // go around the corner first
+  const side = sideOfBuildings(p);
+  if (side) return cornerOn(side);
+  return { x: middle, y: linedUp ? above : below };
+}
+
+function updateSheep(dt) {
+  for (const a of sheep) {
+    updateHeading(a, dt);
+    let wantX = Math.cos(a.heading) * SHEEP_GRAZE_SPEED;
+    let wantY = Math.sin(a.heading) * SHEEP_GRAZE_SPEED;
+
+    // find how far outside the closest circle this sheep is.
+    // circles across the fence only count through an open gate
+    const sheepInPen = inPen(a);
+    let target = null;
+    let outside = Infinity;
+    for (const e of epicenters) {
+      const acrossFence = inPen(e) !== sheepInPen;
+      if (acrossFence && !gate.open) continue;
+      let gap = Math.hypot(e.x - a.x, e.y - a.y) - e.r;
+      if (acrossFence) {
+        const gateX = gate.x + gate.w / 2;
+        const viaGate = Math.hypot(gateX - a.x, gate.y - a.y) + Math.hypot(e.x - gateX, e.y - gate.y);
+        gap = Math.max(1, viaGate - e.r);
+      }
+      if (gap < outside) {
+        outside = gap;
+        target = acrossFence ? nextStepToGate(a) : e;
+      }
+    }
+    if (target && outside > 0) {
+      const speed = Math.min(SHEEP_RUN_SPEED, 30 + outside * 6);
+      let angle = Math.atan2(target.y - a.y, target.x - a.x);
+      if (a.detour > 0) {
+        a.detour -= dt;
+        angle += a.detourSide * 1.7;
+      }
+      wantX += Math.cos(angle) * speed;
+      wantY += Math.sin(angle) * speed;
+    }
+
+    // don't stand on top of each other
+    for (const b of sheep) {
+      const dx = a.x - b.x;
+      const dy = a.y - b.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist === 0 || dist >= SHEEP_SPACING) continue;
+      const push = 60 * (1 - dist / SHEEP_SPACING);
+      wantX += (dx / dist) * push;
+      wantY += (dy / dist) * push;
+    }
+
+    const oldX = a.x;
+    const oldY = a.y;
+    steer(a, wantX, wantY, dt);
+    const stepX = a.x - oldX;
+    const stepY = a.y - oldY;
+    pushOutOfSolids(a);
+    keepInWorld(a);
+
+    // walking straight into something, so try going around it for a bit
+    const step = Math.hypot(stepX, stepY);
+    const headway = (a.x - oldX) * stepX + (a.y - oldY) * stepY;
+    if (target && outside > 0 && !(a.detour > 0) && step > 20 * dt && headway < 0.15 * step * step) {
+      a.detour = randomBetween(0.4, 1);
+      a.detourSide = chance(0.5) ? 1 : -1;
+    }
+  }
+}
+
+function updateCamera(dt) {
+  const t = easing(CAMERA_FOLLOW, dt);
+  camera.x += (dog.x - camera.x) * t;
+  camera.y += (dog.y - camera.y) * t;
+}
+
+function update(dt) {
+  // small steps so nothing can jump through a thin fence on a slow frame
+  const steps = Math.ceil(dt * 60);
+  for (let i = 0; i < steps; i++) {
+    updateDog(dt / steps);
+    updateEpicenters(dt / steps);
+    updateSheep(dt / steps);
+  }
+  updateCamera(dt);
+}
+
+// --- draw ---
+
+const view = { w: 0, h: 0, dpr: 1 };
+
+function resize() {
+  view.w = canvas.clientWidth;
+  view.h = canvas.clientHeight;
+  view.dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(view.w * view.dpr);
+  canvas.height = Math.round(view.h * view.dpr);
+}
+window.addEventListener('resize', resize);
+resize();
+
+function fillCircle(x, y, r, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawHouse() {
+  const { x, y, w, h } = house;
+  ctx.fillStyle = '#a5503f';
+  ctx.fillRect(x, y, w, h / 2);
+  ctx.fillStyle = '#8a3f31';
+  ctx.fillRect(x, y + h / 2, w, h / 2);
+  // ridge and chimney
+  ctx.fillStyle = '#6d2f24';
+  ctx.fillRect(x, y + h / 2 - 3, w, 6);
+  ctx.fillStyle = '#5b5550';
+  ctx.fillRect(x + w * 0.68, y + h * 0.2, 32, 32);
+  ctx.fillStyle = '#2b2826';
+  ctx.fillRect(x + w * 0.68 + 8, y + h * 0.2 + 8, 16, 16);
+}
+
+function drawHandler() {
+  const { x, y, r } = handler;
+  // shoulders, then a flat cap
+  ctx.fillStyle = '#2f4a78';
+  ctx.beginPath();
+  ctx.ellipse(x, y, r * 1.3, r * 0.8, 0, 0, Math.PI * 2);
+  ctx.fill();
+  fillCircle(x, y, r * 0.65, '#d8b98a');
+}
+
+function drawPen() {
+  ctx.fillStyle = '#8c6a43';
+  for (const f of fences) ctx.fillRect(f.x, f.y, f.w, f.h);
+
+  // the gate hinges on its left post and swings out
+  ctx.fillStyle = '#e8c98f';
+  if (gate.open) ctx.fillRect(gate.x - gate.h, gate.y, gate.h, gate.w);
+  else ctx.fillRect(gate.x, gate.y, gate.w, gate.h);
+
+  ctx.fillStyle = '#5f4529';
+  for (const postX of [gate.x - 10, gate.x + gate.w - 2]) {
+    ctx.fillRect(postX, gate.y - 2, 12, 12);
+  }
+}
+
+// points along the way the dog thinks it was told to go, or null if nowhere
+function plannedPath() {
+  if (!command) return null;
+  const pointAt = (angle, dist) => ({ x: dog.x + Math.cos(angle) * dist, y: dog.y + Math.sin(angle) * dist });
+  const straight = (angle, length) => [pointAt(angle, 16), pointAt(angle, 16 + length)];
+  const toward = (p) => straight(angleTo(p), clamp(distanceTo(p) - 30, 20, 80));
+
+  if (command.steer === leaveStock) return straight(leaveStock().angle, 80);
+  if (command.steer === returnToHandler) return toward(handler);
+  if (command.steer === fetchStragglers) return command.target ? toward(command.target) : null;
+
+  const stock = findStock();
+  if (command.steer === approachStock) return toward(stock);
+
+  // bend around the flock, drifting to the distance the dog wants to keep
+  const startAngle = Math.atan2(dog.y - stock.y, dog.x - stock.x);
+  const startDist = distanceTo(stock);
+  const drift = clamp(stock.spread + command.gap - startDist, -90, 90);
+  const sweep = Math.min(1.4, 150 / Math.max(startDist, 60));
+  const points = [];
+  for (let t = 0.12; t <= 1; t += 0.08) {
+    const angle = startAngle + command.turn * sweep * t;
+    const dist = startDist + drift * t;
+    points.push({ x: stock.x + Math.cos(angle) * dist, y: stock.y + Math.sin(angle) * dist });
+  }
+  return points;
+}
+
+// shows what the dog understood, for as long as the spoken text is up
+function drawDogThoughts() {
+  const age = (performance.now() - spokenAt) / SPEECH_MS;
+  if (age >= 1) return;
+
+  const stock = command?.target ?? findStock();
+  const shape = new Path2D();
+  shape.arc(stock.x, stock.y, 8, 0, Math.PI * 2);
+
+  const path = plannedPath();
+  if (path) {
+    const tip = path.at(-1);
+    const before = path.at(-2);
+    const angle = Math.atan2(tip.y - before.y, tip.x - before.x);
+    shape.moveTo(path[0].x, path[0].y);
+    for (const p of path) shape.lineTo(p.x, p.y);
+    for (const side of [-1, 1]) {
+      const barb = angle + Math.PI + side * 0.6;
+      shape.moveTo(tip.x, tip.y);
+      shape.lineTo(tip.x + Math.cos(barb) * 16, tip.y + Math.sin(barb) * 16);
+    }
+  }
+
+  ctx.save();
+  ctx.globalAlpha = clamp((1 - age) / 0.3, 0, 1);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  // dark outline first so it reads on top of grass and sheep
+  ctx.strokeStyle = '#1d2b24';
+  ctx.lineWidth = 8;
+  ctx.stroke(shape);
+  ctx.strokeStyle = '#ffe14d';
+  ctx.lineWidth = 4;
+  ctx.stroke(shape);
+  ctx.restore();
+}
+
+const HOP_MS = 260;
+const HOP_HEIGHT = 12;
+const SURPRISE_MS = 850;
+
+// the dog perks up with a little hop when it hears a command
+function hopHeight() {
+  const t = (performance.now() - spokenAt) / HOP_MS;
+  return t < 1 && !dog.lying ? Math.sin(t * Math.PI) * HOP_HEIGHT : 0;
+}
+
+function drawDog() {
+  if (dog.lying) {
+    // flattened out on the grass
+    ctx.fillStyle = dog.color;
+    ctx.beginPath();
+    ctx.ellipse(dog.x, dog.y, dog.r * 1.4, dog.r * 0.7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+  const hop = hopHeight();
+  if (hop > 0) {
+    // shadow stays on the ground
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+    ctx.beginPath();
+    ctx.ellipse(dog.x, dog.y + dog.r * 0.6, dog.r, dog.r * 0.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  fillCircle(dog.x, dog.y - hop, dog.r, dog.color);
+}
+
+// a "!" that springs up over the dog's head
+function drawDogSurprise() {
+  const age = performance.now() - spokenAt;
+  if (age >= SURPRISE_MS) return;
+
+  // lean away from the arrow so they don't overlap
+  if (!surpriseSide) {
+    const tip = plannedPath()?.at(-1);
+    surpriseSide = tip && tip.x > dog.x + 5 ? -1 : 1;
+  }
+
+  // overshoot on the way in, then shrink away at the end
+  const t = clamp(age / 220, 0, 1) - 1;
+  const popIn = 1 + 2.7 * t ** 3 + 1.7 * t ** 2;
+  const popOut = clamp((SURPRISE_MS - age) / 120, 0, 1);
+
+  ctx.save();
+  ctx.translate(dog.x + surpriseSide * 13, dog.y - 14 - hopHeight());
+  ctx.rotate(surpriseSide * 0.25);
+  ctx.scale(popIn * popOut, popIn * popOut);
+  ctx.font = '900 38px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 7;
+  ctx.strokeStyle = '#1d2b24';
+  ctx.strokeText('!', 0, 0);
+  ctx.fillStyle = '#fff';
+  ctx.fillText('!', 0, 0);
+  ctx.restore();
+}
+
+function drawWorld() {
+  ctx.fillStyle = '#6b9a5b';
+  ctx.fillRect(0, 0, WORLD.w, WORLD.h);
+
+  ctx.strokeStyle = '#74a364';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  for (let x = 0; x <= WORLD.w; x += 100) {
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, WORLD.h);
+  }
+  for (let y = 0; y <= WORLD.h; y += 100) {
+    ctx.moveTo(0, y);
+    ctx.lineTo(WORLD.w, y);
+  }
+  ctx.stroke();
+
+  ctx.fillStyle = '#3f6b3a';
+  for (const b of boxes) ctx.fillRect(b.x, b.y, b.w, b.h);
+
+  drawHouse();
+  drawPen();
+  drawHandler();
+
+  for (const a of sheep) fillCircle(a.x, a.y, a.r, '#f4efe2');
+  drawDog();
+  drawDogThoughts();
+  drawDogSurprise();
+}
+
+const EDGE_LINE_WIDTH = 6;
+// length of line each sheep adds, neighbors blend into one long line
+const EDGE_LINE_PER_SHEEP = 28;
+
+// where a line from the screen center to an off-screen sheep crosses the edge
+function edgePointFor(a) {
+  const dx = (a.x - camera.x) * ZOOM;
+  const dy = (a.y - camera.y) * ZOOM;
+  const halfW = view.w / 2;
+  const halfH = view.h / 2;
+  const margin = a.r * ZOOM;
+  if (Math.abs(dx) <= halfW + margin && Math.abs(dy) <= halfH + margin) return null;
+
+  const overX = Math.abs(dx) / halfW;
+  const overY = Math.abs(dy) / halfH;
+  const scale = 1 / Math.max(overX, overY);
+  return { x: halfW + dx * scale, y: halfH + dy * scale, onSide: overX > overY };
+}
+
+function drawOffscreenSheep() {
+  const inset = EDGE_LINE_WIDTH / 2;
+  const half = EDGE_LINE_PER_SHEEP / 2;
+  ctx.strokeStyle = '#f4efe2';
+  ctx.lineWidth = EDGE_LINE_WIDTH;
+  ctx.beginPath();
+  for (const a of sheep) {
+    const point = edgePointFor(a);
+    if (!point) continue;
+    const x = clamp(point.x, inset, view.w - inset);
+    const y = clamp(point.y, inset, view.h - inset);
+    if (point.onSide) {
+      ctx.moveTo(x, y - half);
+      ctx.lineTo(x, y + half);
+    } else {
+      ctx.moveTo(x - half, y);
+      ctx.lineTo(x + half, y);
+    }
+  }
+  ctx.stroke();
+}
+
+function drawJoystick() {
+  if (joystick.pointerId === null) return;
+  const { baseX, baseY, x, y } = joystick;
+  fillCircle(baseX, baseY, JOYSTICK_RADIUS, 'rgba(255, 255, 255, 0.15)');
+  fillCircle(baseX + x * JOYSTICK_RADIUS, baseY + y * JOYSTICK_RADIUS, 26, 'rgba(255, 255, 255, 0.45)');
+}
+
+function draw() {
+  ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+  ctx.clearRect(0, 0, view.w, view.h);
+
+  ctx.save();
+  ctx.translate(view.w / 2, view.h / 2);
+  ctx.scale(ZOOM, ZOOM);
+  ctx.translate(-camera.x, -camera.y);
+  drawWorld();
+  ctx.restore();
+
+  drawOffscreenSheep();
+  drawJoystick();
+}
+
+// --- game flow ---
+
+const ALL_COMMANDS = Object.keys(PHRASES);
+
+const titleScreen = document.getElementById('title');
+const resultScreen = document.getElementById('result');
+const menuButton = document.getElementById('menu-button');
+const countLabel = document.getElementById('count');
+const card = document.getElementById('card');
+const cardText = card.querySelector('p');
+const cardButton = card.querySelector('button');
+
+// 'title', 'playing' or 'done'
+let screen = 'title';
+// runs every frame while playing, to move the tutorial along or spot a win
+let progress = () => {};
+
+function showScreen(name) {
+  screen = name;
+  titleScreen.hidden = name !== 'title';
+  resultScreen.hidden = name !== 'done';
+  menuButton.hidden = name !== 'playing';
+  if (name !== 'playing') {
+    showCard(null);
+    countLabel.hidden = true;
+    highlightCommand(null);
+    letGoOfJoystick();
+    onPress = () => {};
+    progress = () => {};
+  }
+}
+
+let cardAction = () => {};
+
+function showCard(text, buttonText = null, action = () => {}) {
+  card.hidden = !text;
+  if (text && cardText.textContent !== text) cardText.textContent = text;
+  cardButton.hidden = !buttonText;
+  cardButton.textContent = buttonText ?? '';
+  cardAction = action;
+}
+cardButton.addEventListener('click', () => cardAction());
+
+const pennedCount = () => sheep.filter(inPen).length;
+
+function updateCount() {
+  const text = `${pennedCount()} / ${sheep.length} in the pen`;
+  if (countLabel.textContent !== text) countLabel.textContent = text;
+}
+
+function startScene(level) {
+  loadLevel(level);
+  showScreen('playing');
+  canvas.animate([{ opacity: 0 }, { opacity: 1 }], 350);
+}
+
+// win by getting every sheep in the pen and closing the gate
+function herdToWin(intro, introSeconds, onWin) {
+  let age = 0;
+  countLabel.hidden = false;
+  progress = (dt) => {
+    age += dt;
+    updateCount();
+    const allIn = pennedCount() === sheep.length;
+    // nobody out there is following the flock any more, so they need a way in
+    const lockedOut = !allIn && !gate.open && epicenters.every(inPen);
+    if (allIn && !gate.open) onWin();
+    else if (lockedOut) showCard('Some sheep are still outside. Tap the gate to let them in.');
+    else if (allIn) showCard("They're all in! Tap the gate to close it.");
+    else showCard(age < introSeconds ? intro : null);
+  };
+}
+
+function finish(message, buttonText, action) {
+  showScreen('done');
+  resultScreen.querySelector('p').textContent = message;
+  const again = document.getElementById('again');
+  again.textContent = buttonText;
+  again.onclick = action;
+}
+
+// --- dog portraits ---
+
+// size is the radius of the dog on the field
+const DOGS = [
+  { id: 'benny', name: 'Benny', looks: 'a black and white border collie', size: 8, color: '#000' },
+  { id: 'blue', name: 'Blue', looks: 'a dark cattle dog', size: 6.5, color: '#3d4f6b' },
+  { id: 'angie', name: 'Angie', looks: 'a brown and white bird hound', size: 10, color: '#6e3a1c' },
+];
+const portrait = document.getElementById('portrait');
+// remembered between visits
+let dogIndex = Math.max(0, DOGS.findIndex((d) => d.id === localStorage.getItem('dog')));
+
+function showDog(index) {
+  dogIndex = (index + DOGS.length) % DOGS.length;
+  const chosen = DOGS[dogIndex];
+  dog.r = chosen.size;
+  dog.color = chosen.color;
+  for (const d of DOGS) document.getElementById(d.id).toggleAttribute('hidden', d !== chosen);
+  portrait.setAttribute('aria-label', `${chosen.name}, ${chosen.looks}`);
+  document.getElementById('dog-name').textContent = chosen.name;
+  resultScreen.querySelector('use').setAttribute('href', `#${chosen.id}`);
+  localStorage.setItem('dog', chosen.id);
+}
+document.getElementById('previous-dog').addEventListener('click', () => showDog(dogIndex - 1));
+document.getElementById('next-dog').addEventListener('click', () => showDog(dogIndex + 1));
+showDog(dogIndex);
+
+function startPlay() {
+  startScene(randomLevel());
+  herdToWin('Get every sheep into the pen, then tap the gate to close it.', 6, () =>
+    finish(`All ${sheep.length} sheep are home.`, 'Play again', startPlay));
+}
+
+// --- tutorial ---
+
+const PEN_LEVEL = {
+  world: { w: 1200, h: 1200 },
+  boxes: [
+    { x: 170, y: 520, w: 90, h: 90 },
+    { x: 960, y: 640, w: 70, h: 70 },
+    { x: 240, y: 960, w: 70, h: 70 },
+    { x: 1040, y: 1050, w: 90, h: 90 },
+  ],
+  penHeight: 220,
+  house: { x: 250, w: 200 },
+  pen: { x: 450, w: 300 },
+  gateX: 550,
+  flock: [[570, 440, 50], [640, 460, 50]],
+  sheep: 12,
+  dog: { x: 600, y: 700 },
+};
+
+const LESSON_LEVEL = {
+  world: { w: 1400, h: 1500 },
+  boxes: [
+    { x: 200, y: 420, w: 90, h: 90 },
+    { x: 1160, y: 480, w: 80, h: 80 },
+    { x: 180, y: 1230, w: 80, h: 80 },
+    { x: 1080, y: 1280, w: 90, h: 90 },
+  ],
+  penHeight: 220,
+  house: { x: 480, w: 200 },
+  pen: { x: 680, w: 300 },
+  gateX: 780,
+  gateOpen: false,
+  flock: [[660, 800, 50], [740, 800, 50]],
+  sheep: 16,
+  dog: { x: 700, y: 1030 },
+};
+
+// buttons show up a couple at a time, and each gets its own lesson.
+// moving: the dog needs to be on the go already for this one to make sense
+// watch: seconds to look at the demo before moving on, if not the usual
+const WATCH_SECONDS = 2;
+const LESSON_GROUPS = [
+  [
+    { name: 'comeBye', text: 'Come bye tells the dog to circle the flock clockwise. Tap it and watch.' },
+    { name: 'away', text: 'Away is the opposite. The dog circles counterclockwise.' },
+  ],
+  [
+    { name: 'walkUp', text: 'Walk up tells the dog to go straight at the flock. This is how you push them.' },
+    { name: 'getOut', text: 'Get out tells the dog to back off and give the sheep room.' },
+  ],
+  [
+    { name: 'steady', text: 'Steady slows the dog down. Tap it while the dog is moving.', moving: true },
+    { name: 'stand', text: 'Stand makes the dog stop, but stay on its feet.', moving: true, watch: 1.5 },
+  ],
+  [
+    { name: 'lieDown', text: 'Lie down makes the dog drop and stop right away.', moving: true, watch: 1.5 },
+    { name: 'lookBack', text: 'Some sheep got left behind! Look back sends the dog around behind them.', setup: leaveStragglers, watch: 3 },
+  ],
+  [{ name: 'thatllDo', text: "That'll do means the work is finished. The dog comes back to the handler.", watch: 3 }],
+];
+
+function leaveStragglers() {
+  const flock = describeGroup(sheep);
+  const lost = makeWanderer(clamp(flock.x + 380, 100, WORLD.w - 100), flock.y + 60, 35);
+  epicenters.push(lost);
+  for (let i = 0; i < 5; i++) addSheep(lost);
+  // keep them lost until the dog fetches them
+  flockRegroups = false;
+}
+
+function startTutorial() {
+  startScene({ ...PEN_LEVEL, steer: true });
+  showCard('Drag anywhere to move the dog. Sheep run away from it, so push them all into the pen.');
+  countLabel.hidden = false;
+  let settled = 0;
+  progress = (dt) => {
+    updateCount();
+    settled = pennedCount() === sheep.length ? settled + dt : 0;
+    if (settled < 1) return;
+    gate.open = false;
+    progress = () => {};
+    showCard(
+      "Good dog! But you can't steer a real sheepdog. The handler calls out a command, and the dog works out what to do.",
+      'Next',
+      () => startLessonGroup(0),
+    );
+  };
+}
+
+function startLessonGroup(index) {
+  if (index === LESSON_GROUPS.length) return startFinalLesson();
+  const known = LESSON_GROUPS.slice(0, index + 1).flat().map((lesson) => lesson.name);
+  startScene({ ...LESSON_LEVEL, commands: known });
+  countLabel.hidden = true;
+  startLesson(index, 0);
+}
+
+function startLesson(groupIndex, index) {
+  const lesson = LESSON_GROUPS[groupIndex][index];
+  if (!lesson) return startLessonGroup(groupIndex + 1);
+
+  lesson.setup?.();
+  showCard(lesson.text);
+  highlightCommand(lesson.name);
+
+  let pressed = false;
+  onPress = (name) => {
+    if (name !== lesson.name || (lesson.moving && !command)) return;
+    pressed = true;
+    highlightCommand(null);
+  };
+
+  let idle = 0;
+  let watched = 0;
+  progress = (dt) => {
+    if (!pressed) {
+      // keep the dog busy until the player reacts
+      idle = command ? 0 : idle + dt;
+      if (lesson.moving && idle > 0.8) giveCommand('comeBye');
+      return;
+    }
+    // move on while the dog is still going, so there's no dull waiting
+    watched += dt;
+    if (watched > (lesson.watch ?? WATCH_SECONDS)) startLesson(groupIndex, index + 1);
+  };
+}
+
+function startFinalLesson() {
+  startScene({
+    ...PEN_LEVEL,
+    // off to the side, so the dog has to circle before it can push
+    flock: [[860, 820, 55], [780, 860, 50], [850, 910, 50]],
+    sheep: 20,
+    dog: { x: 390, y: 270 },
+    commands: ALL_COMMANDS,
+  });
+  herdToWin('Now you know every command. Use them to herd all the sheep into the pen.', 10, () =>
+    finish("That's the whole tutorial. You're ready for the real thing.", 'Play', startPlay));
+}
+
+document.getElementById('play').addEventListener('click', startPlay);
+document.getElementById('tutorial').addEventListener('click', startTutorial);
+document.getElementById('to-menu').addEventListener('click', () => showScreen('title'));
+menuButton.addEventListener('click', () => {
+  hush();
+  showScreen('title');
+});
+
+// --- loop ---
+
+let lastTime = performance.now();
+
+function frame(now) {
+  // cap the step so a backgrounded tab doesn't cause a huge jump
+  const dt = clamp((now - lastTime) / 1000, 0, 0.05);
+  lastTime = now;
+  if (screen !== 'title') {
+    update(dt);
+    if (screen === 'playing') progress(dt);
+    draw();
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
