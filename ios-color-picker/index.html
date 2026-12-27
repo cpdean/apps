@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Color Picker</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; color: #fff; font-family: -apple-system, system-ui, sans-serif; }
+    body { display: flex; flex-direction: column; }
+    #stage { position: relative; flex: 1; min-height: 0; touch-action: none; user-select: none; -webkit-user-select: none; }
+    #overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    [hidden] { display: none !important; }
+    #feed { width: 100%; height: 100%; object-fit: cover; display: block; }
+    #photo { width: 100%; height: 100%; object-fit: contain; display: block; }
+    #sources { position: absolute; top: calc(10px + env(safe-area-inset-top)); right: 10px; display: flex; gap: 8px; }
+    #sources button, #sources label { font: 600 14px -apple-system, system-ui, sans-serif; color: #fff; background: rgba(0,0,0,0.55); border: 1px solid rgba(255,255,255,0.4); border-radius: 18px; padding: 8px 14px; cursor: pointer; }
+    #status { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 16px; pointer-events: none; }
+    #status:empty { display: none; }
+    #swatches { display: flex; align-items: flex-start; gap: 12px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: #111; min-height: 88px; }
+    #swatches[data-empty] > :not(#hint) { display: none; }
+    #swatches:not([data-empty]) #hint { display: none; }
+    #hint { color: #aaa; margin: auto; }
+    .swatch { width: 64px; height: 64px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.25); }
+    .named { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    .named .swatch { width: 52px; height: 52px; }
+    #name { font-weight: 600; font-size: 13px; }
+    .divider { width: 1px; align-self: stretch; background: rgba(255,255,255,0.25); }
+    .harmony { width: 32px; height: 32px; }
+    .rows { display: flex; flex-direction: column; gap: 8px; }
+    .row { display: flex; align-items: center; gap: 8px; }
+    .label { width: 92px; font-size: 13px; color: #ccc; }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <video id="feed" autoplay playsinline muted></video>
+    <canvas id="photo" hidden></canvas>
+    <canvas id="overlay"></canvas>
+    <div id="status">starting camera…</div>
+    <div id="sources">
+      <label id="use-photo">Photo<input id="photo-file" type="file" accept="image/*" hidden></label>
+      <button id="use-camera" type="button" hidden>Camera</button>
+    </div>
+  </div>
+  <div id="swatches" data-empty>
+    <div id="hint">drag on the picture to pick a color</div>
+    <div id="picked" class="swatch"></div>
+    <div class="named">
+      <div id="closest" class="swatch"></div>
+      <div id="name"></div>
+    </div>
+    <div class="divider"></div>
+    <div class="rows">
+      <div class="row">
+        <span class="label">Complement</span>
+        <div id="complement" class="swatch harmony"></div>
+      </div>
+      <div class="row">
+        <span class="label">Triad</span>
+        <div id="triadA" class="swatch harmony"></div>
+        <div id="triadB" class="swatch harmony"></div>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="app.mjs"></script>
+</body>
+</html>
