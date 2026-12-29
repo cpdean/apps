@@ -2,6 +2,7 @@
 """snapshot a single page app into the apps site repo and push it to github pages.
 
 usage: deploy-app [folder] [--name NAME] [--dry-run]
+       deploy-app --reindex
 
 run it in the folder that holds the app's index.html. it copies index.html plus
 every local file that page mentions, and whatever those files mention. nothing
@@ -9,8 +10,12 @@ else in the folder gets published.
 
 if the app builds a file name on the fly, the script can't see it. list those in
 a .deploy file next to index.html, one path or glob per line.
+
+every deploy also rebuilds the page at the site root that links to all the apps.
+--reindex rebuilds and pushes just that page.
 """
 import argparse
+import html
 import re
 import shutil
 import subprocess
@@ -25,6 +30,28 @@ BRANCH = "main"
 GENERIC = {"web", "dist", "build", "public", "docs", "out", "www"}
 RESERVED = {"bin"}
 TEXT = {".html", ".js", ".mjs", ".css", ".json", ".svg", ".webmanifest"}
+INDEX = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>apps</title>
+<link rel="icon" href="data:,">
+<style>
+:root {{ color-scheme: light dark; }}
+body {{ font: 18px/1.5 system-ui, sans-serif; max-width: 36rem; margin: 3rem auto; padding: 0 1rem; }}
+ul {{ list-style: none; padding: 0; }}
+li a {{ display: block; padding: .5rem 0; }}
+</style>
+</head>
+<body>
+<h1>apps</h1>
+<ul>
+{links}
+</ul>
+</body>
+</html>
+"""
 MENTION = re.compile(r"""["'`]([^"'`\n<>]{1,300})["'`]|url\(\s*([^"')\s]+)\s*\)""")
 
 
@@ -83,12 +110,54 @@ def snapshot(root):
     return sorted(found)
 
 
+def write_index():
+    """link to every folder on the site that has a page, using the page's own title"""
+    links = []
+    for page in sorted(SITE.glob("*/index.html"), key=lambda p: p.parent.name.lower()):
+        name = page.parent.name
+        if name.startswith(".") or name in RESERVED:
+            continue
+        found = re.search(r"<title[^>]*>(.*?)</title>", page.read_text(encoding="utf-8", errors="ignore"), re.I | re.S)
+        title = " ".join(html.unescape(found[1]).split()) if found else ""
+        links.append(f'<li><a href="{name}/">{html.escape(title or name)}</a></li>')
+    (SITE / "index.html").write_text(INDEX.format(links="\n".join(links)), encoding="utf-8")
+
+
+def sync():
+    """catch up first so a deploy from another machine doesn't block the push"""
+    git("fetch", "origin")
+    if git("rev-parse", "--verify", "-q", f"origin/{BRANCH}", check=False).returncode == 0:
+        git("pull", "--rebase", "--autostash", "origin", BRANCH)
+
+
+def publish(*paths):
+    # force, so a global gitignore can't silently drop a file from the site
+    git("add", "--force", "--", *paths)
+    if git("diff", "--cached", "--quiet", "--", *paths, check=False).returncode:
+        stamp = datetime.now().astimezone().isoformat(timespec="seconds")
+        git("commit", "-m", f"deploy '{stamp}'", "--", *paths)
+    else:
+        print("nothing changed since the last deploy")
+    # push either way, in case an earlier push failed
+    git("push", "-u", "origin", f"HEAD:{BRANCH}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("folder", nargs="?", default=".", help="folder with index.html (default: here)")
     parser.add_argument("--name", help="folder name on the site (default: the app's folder name)")
     parser.add_argument("--dry-run", action="store_true", help="list the files and stop")
+    parser.add_argument("--reindex", action="store_true", help="only rebuild the list of apps at the site root")
     args = parser.parse_args()
+
+    if args.reindex:
+        if args.name or args.dry_run or args.folder != ".":
+            parser.error("--reindex doesn't go with other options")
+        sync()
+        write_index()
+        publish("index.html")
+        print(f"{URL}/  (github takes a minute to update)")
+        return
 
     root = Path(args.folder).resolve()
     if not publishable(root / "index.html", root):
@@ -106,11 +175,7 @@ def main():
     if args.dry_run:
         return
 
-    # sync first so a deploy from another machine doesn't block the push
-    git("fetch", "origin")
-    if git("rev-parse", "--verify", "-q", f"origin/{BRANCH}", check=False).returncode == 0:
-        git("pull", "--rebase", "--autostash", "origin", BRANCH)
-
+    sync()
     target = SITE / name
     if target.exists():
         shutil.rmtree(target)
@@ -119,15 +184,8 @@ def main():
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(file, dest)
 
-    # force, so a global gitignore can't silently drop a file from the site
-    git("add", "--force", "--", name)
-    if git("diff", "--cached", "--quiet", "--", name, check=False).returncode:
-        stamp = datetime.now().astimezone().isoformat(timespec="seconds")
-        git("commit", "-m", f"deploy '{stamp}'", "--", name)
-    else:
-        print("nothing changed since the last deploy")
-    # push either way, in case an earlier push failed
-    git("push", "-u", "origin", f"HEAD:{BRANCH}")
+    write_index()
+    publish(name, "index.html")
     print(f"{URL}/{name}/  (github takes a minute to update)")
 
 
